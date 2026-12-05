@@ -163,3 +163,21 @@ body.circuito { background: var(--c-fondo); color: var(--c-tinta); }
 }
 @keyframes cielo-cae { from { transform: translate(120px, -120px) rotate(-20deg) scale(2); opacity: 1; } to { transform: rotate(-20deg); } }
 @media (prefers-reduced-motion: reduce) { .carta-caos.llegando, .carta-caos.llegando .carta-caos-cielo { animation: none; } }
+
+/* ---------- Retos bonus (panel del equipo) ---------- */
+.reto-bonus { background: #041016; color: #f8fafc; border: 3px solid var(--cian); padding: 20px; margin-bottom: 18px; }
+.reto-bonus.ok { border-color: var(--verde); }
+.reto-bonus-etiqueta { margin: 0; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: var(--cian); font-weight: 700; }
+.reto-bonus h2 { color: #fff; font-size: 22px; margin: 4px 0 6px; }
+.reto-bonus-meta { font-size: 13px; color: #cbd5e1; margin: 0 0 10px; }
+.reto-bonus-objetivo { font-size: 16px; margin: 0 0 6px; }
+.reto-bonus-porque { font-size: 14px; color: #cbd5e1; margin: 0 0 12px; font-style: italic; }
+.reto-bonus ol { margin: 0 0 12px; padding-left: 22px; }
+.reto-bonus li { margin-bottom: 10px; font-size: 15px; }
+.reto-bonus li b { color: var(--cian); }
+.reto-bonus-listo { background: #06222b; border-left: 4px solid var(--cian); padding: 8px 12px; font-size: 14px; margin: 0 0 14px; }
+.reto-bonus .boton { width: 100%; background: var(--cian); color: #000; }
+.reto-bonus.ok .insignia { font-size: 18px; font-weight: 700; color: var(--verde); text-align: center; }
+.reto-bonus.llegando { animation: reto-entra 0.7s ease both; }
+@keyframes reto-entra { from { transform: scale(0.9); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .reto-bonus.llegando { animation: none; } }

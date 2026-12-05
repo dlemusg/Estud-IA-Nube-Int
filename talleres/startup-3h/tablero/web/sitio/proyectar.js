@@ -79,13 +79,14 @@ function crearCarril(equipo) {
   cohete.append(orbita);
   const planeta = el("div", "planeta", "🪐");
   const chipCaos = el("div", "chip-caos oculto");
-  pista.append(estela, cohete, planeta, chipCaos);
+  const chipReto = el("div", "chip-reto oculto");
+  pista.append(estela, cohete, planeta, chipCaos, chipReto);
 
   const pct = el("div", "carril-pct", "0%");
   carril.append(info, pista, pct);
   $("carriles").append(carril);
 
-  const c = { carril, lugar, icono, titulo, detalle, hitos, estela, cohete, vaiven, pct, chipCaos, color: null, progreso: -1 };
+  const c = { carril, lugar, icono, titulo, detalle, hitos, estela, cohete, vaiven, pct, chipCaos, chipReto, color: null, progreso: -1 };
   carriles.set(equipo.id, c);
   return c;
 }
@@ -129,6 +130,11 @@ function pintarCarriles(equipos) {
     c.carril.classList.toggle("con-caos", conCarta);
     c.chipCaos.classList.toggle("oculto", !conCarta);
     if (e.caos) c.chipCaos.textContent = `☄️ ${e.caos.emoji} ${e.caos.titulo}`;
+    // Reto bonus en curso (se oculta si además tiene una carta de caos, para no amontonar)
+    const conReto = Boolean(e.reto) && !conCarta;
+    c.carril.classList.toggle("con-reto", conReto);
+    c.chipReto.classList.toggle("oculto", !conReto);
+    if (e.reto) c.chipReto.textContent = `🎖️ ${e.reto.emoji} ${e.reto.titulo}`;
 
     if (c.progreso !== e.progreso) {
       const f = e.progreso / 100;
@@ -173,7 +179,7 @@ function pintarActividad(actividad) {
     const li = el("li");
     if (a.color) li.style.setProperty("--color", a.color);
     const hora = new Date(a.creado_en).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
-    const emoji = { registro: "👋", mision: "🚀", orbita: "🪐", reloj: "⏱️", caos: /resolvió/.test(a.mensaje) ? "✅" : "" }[a.tipo];
+    const emoji = { registro: "👋", mision: "🚀", orbita: "🪐", reloj: "⏱️", caos: /resolvió/.test(a.mensaje) ? "✅" : "", reto: /completó/.test(a.mensaje) ? "🏅" : "🎖️" }[a.tipo];
     li.append(el("b", null, `${emoji} `), document.createTextNode(a.mensaje), el("time", null, hora));
     lista.append(li);
   }
@@ -415,6 +421,7 @@ const MELODIAS = {
   fin: [784, 784, 784, 1047],         // ¡tiempo!: fanfarria
   nubi: [1175, 1568],                // aparece Nubi: «bip-bop» suave
   resuelta: [659, 880, 1175],         // carta de caos resuelta
+  reto: [784, 988, 1319],             // reto bonus completado
 };
 
 function contextoAudio() {
@@ -568,6 +575,7 @@ async function actualizar() {
     for (const a of nuevas) {
       if (a.tipo === "caos" && !/resolvió/.test(a.mensaje)) continue; // ya van en la lluvia
       if (a.tipo === "caos") encolar(async () => { avisoMision({ ...a, icono: "✅" }); sonar("resuelta"); await esperar(700); });
+      else if (a.tipo === "reto") encolar(async () => { avisoMision({ ...a, icono: /completó/.test(a.mensaje) ? "🏅" : "🎖️", color: "#11c4df" }); sonar(/completó/.test(a.mensaje) ? "reto" : "nubi"); await esperar(700); });
       else if (a.tipo === "mision") celebrarMision(a);
       else if (a.tipo === "orbita") celebrarOrbita(a);
       else if (a.tipo === "registro") encolar(async () => { avisoMision({ ...a, icono: a.icono }); sonar("registro"); await esperar(700); });

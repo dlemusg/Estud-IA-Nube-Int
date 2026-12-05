@@ -11,6 +11,7 @@
 //   PUT  /api/equipos/yo/pasos/:paso     { hecho: true | false }
 //   PUT  /api/equipos/yo/app             { url } enlace de la app en Vercel
 //   POST /api/equipos/yo/caos/:id/resolver   el equipo avisa que resolvió su carta de caos
+//   POST /api/equipos/yo/retos/:id/completar el equipo avisa que completó su reto bonus
 // Del facilitador (encabezado X-Pin)
 //   POST   /api/admin/verificar          ¿el PIN es correcto?
 //   POST   /api/admin/reloj              { accion: iniciar | pausar | reanudar | terminar | reiniciar }
@@ -24,6 +25,10 @@
 //   POST   /api/admin/caos               { equipos: [ids] | "todos", carta?: id } lluvia de meteoritos: una carta al azar por equipo
 //   POST   /api/admin/caos/:id/resolver  marca resuelta una carta lanzada
 //   DELETE /api/admin/caos/:id           retira una carta lanzada
+//   GET    /api/admin/retos              catálogo de retos bonus (con notas docente) y retos asignados
+//   POST   /api/admin/retos              { equipos: [ids], reto: id } asigna un reto bonus a esos equipos
+//   POST   /api/admin/retos/:id/completar  marca completado un reto asignado
+//   DELETE /api/admin/retos/:id          retira un reto asignado
 //   POST   /api/admin/limpiar            { confirmar: "BORRAR" } borra equipos y actividad
 
 const crypto = require("crypto");
@@ -31,6 +36,7 @@ const express = require("express");
 const cors = require("cors");
 const M = require("./misiones");
 const C = require("./cartas");
+const R = require("./retos");
 const { calcularReloj, accionReloj, ajustarDuracion, formatear } = require("./reloj");
 
 const LETRAS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // sin O, 0, I, 1, L: no se confunden al dictarlas
@@ -118,6 +124,7 @@ function crearApp({ db, adminPin = "", origenesPermitidos = [], version = "local
     const hechos = avances.map((a) => a.paso_id).filter((id) => M.pasoPorId.has(id));
     const caos = await q("select id, carta_id, lanzada_en, resuelta_en from cartas_caos where equipo_id = $1 order by id", [equipo.id]);
     const activa = caos.find((c) => !c.resuelta_en && C.porId.has(c.carta_id));
+    const misRetos = await q("select id, reto_id, asignado_en, completado_en from retos_equipo where equipo_id = $1 order by id", [equipo.id]);
     return {
       id: Number(equipo.id),
       codigo: equipo.codigo,
@@ -133,7 +140,41 @@ function crearApp({ db, adminPin = "", origenesPermitidos = [], version = "local
         ? { id: Number(activa.id), lanzada_en: activa.lanzada_en, minutos: C.MINUTOS, carta: C.publica(C.porId.get(activa.carta_id)) }
         : null,
       cartasResueltas: caos.filter((c) => c.resuelta_en).length,
+      retos: misRetos
+        .filter((x) => R.porId.has(x.reto_id))
+        .map((x) => ({ id: Number(x.id), completado: Boolean(x.completado_en), reto: R.publico(R.porId.get(x.reto_id)) })),
     };
+  }
+
+  // Retos bonus asignados, con el equipo, para el facilitador
+  async function retosAsignados() {
+    const filas = await q(
+      `select r.id, r.equipo_id, r.reto_id, r.asignado_en, r.completado_en, e.nombre, e.icono, e.color
+       from retos_equipo r join equipos e on e.id = r.equipo_id order by r.id desc`
+    );
+    return filas
+      .filter((f) => R.porId.has(f.reto_id))
+      .map((f) => ({
+        id: Number(f.id),
+        equipo: { id: Number(f.equipo_id), nombre: f.nombre, icono: f.icono, color: f.color },
+        reto: R.porId.get(f.reto_id),
+        asignado_en: f.asignado_en,
+        completado_en: f.completado_en,
+      }));
+  }
+
+  async function completarReto(retoId, equipoId = null) {
+    const filas = await q(
+      `update retos_equipo set completado_en = now()
+       where id = $1 and completado_en is null and ($2::bigint is null or equipo_id = $2::bigint)
+       returning equipo_id, reto_id`,
+      [Number(retoId) || 0, equipoId]
+    );
+    if (!filas.length) throw new ErrorHttp(404, "Ese reto no está activo");
+    const [{ equipo_id, reto_id }] = filas;
+    const [equipo] = await q("select nombre from equipos where id = $1", [equipo_id]);
+    const reto = R.porId.get(reto_id);
+    await registrarActividad(equipo_id, "reto", `${equipo.nombre} completó el reto bonus: ${reto.emoji} ${reto.titulo}`, `reto-ok:${reto_id}`);
   }
 
   // Cartas lanzadas con los datos del equipo, para el facilitador
@@ -196,7 +237,7 @@ function crearApp({ db, adminPin = "", origenesPermitidos = [], version = "local
     envolver(async (req, res) => {
       const ahora = reloj();
       const evento = await leerEvento();
-      const [equipos, participantes, avances, actividad, caos] = await Promise.all([
+      const [equipos, participantes, avances, actividad, caos, retosActivos] = await Promise.all([
         q("select id, nombre, icono, color, variante, url_app, creado_en from equipos order by creado_en"),
         q("select equipo_id, nombre from participantes order by id"),
         q("select equipo_id, paso_id, hecho_en from avances"),
@@ -204,6 +245,7 @@ function crearApp({ db, adminPin = "", origenesPermitidos = [], version = "local
            from actividad a left join equipos e on e.id = a.equipo_id
            order by a.id desc limit 25`),
         q("select equipo_id, carta_id from cartas_caos where resuelta_en is null"),
+        q("select equipo_id, reto_id from retos_equipo where completado_en is null"),
       ]);
 
       const lista = equipos.map((e) => {
@@ -227,6 +269,11 @@ function crearApp({ db, adminPin = "", origenesPermitidos = [], version = "local
             const c = caos.find((x) => String(x.equipo_id) === String(e.id) && C.porId.has(x.carta_id));
             const carta = c && C.porId.get(c.carta_id);
             return carta ? { id: carta.id, emoji: carta.emoji, titulo: carta.titulo } : null;
+          })(),
+          reto: (() => {
+            const x = retosActivos.find((r) => String(r.equipo_id) === String(e.id) && R.porId.has(r.reto_id));
+            const reto = x && R.porId.get(x.reto_id);
+            return reto ? { id: reto.id, emoji: reto.emoji, titulo: reto.titulo } : null;
           })(),
         };
       });
@@ -364,6 +411,15 @@ function crearApp({ db, adminPin = "", origenesPermitidos = [], version = "local
     envolver(async (req, res) => {
       const equipo = await equipoDelCodigo(req);
       await resolverCarta(req.params.id, equipo.id);
+      res.json({ equipo: await datosEquipo(equipo) });
+    })
+  );
+
+  app.post(
+    "/api/equipos/yo/retos/:id/completar",
+    envolver(async (req, res) => {
+      const equipo = await equipoDelCodigo(req);
+      await completarReto(req.params.id, equipo.id);
       res.json({ equipo: await datosEquipo(equipo) });
     })
   );
@@ -558,6 +614,67 @@ function crearApp({ db, adminPin = "", origenesPermitidos = [], version = "local
       const [{ equipo_id, carta_id }] = filas;
       await q("delete from actividad where equipo_id = $1 and clave in ($2, $3)", [equipo_id, `caos:${carta_id}`, `caos-ok:${carta_id}`]);
       res.json({ lanzadas: await cartasLanzadas() });
+    })
+  );
+
+  // ---------- Retos bonus ----------
+
+  app.get(
+    "/api/admin/retos",
+    envolver(async (req, res) => {
+      exigirPin(req);
+      res.json({ catalogo: R.retos, asignados: await retosAsignados() });
+    })
+  );
+
+  app.post(
+    "/api/admin/retos",
+    envolver(async (req, res) => {
+      exigirPin(req);
+      const { equipos = [], reto: retoId } = req.body || {};
+      if (!R.porId.has(retoId)) throw new ErrorHttp(400, "Ese reto no existe");
+      const ids = (Array.isArray(equipos) ? equipos : []).map(Number).filter(Boolean);
+      if (!ids.length) throw new ErrorHttp(400, "Elige al menos un equipo");
+      const reto = R.porId.get(retoId);
+      const asignados = [];
+      const saltados = [];
+      for (const id of ids) {
+        const [equipo] = await q("select nombre from equipos where id = $1", [id]);
+        if (!equipo) continue;
+        const [fila] = await q(
+          "insert into retos_equipo (equipo_id, reto_id) values ($1, $2) on conflict do nothing returning id",
+          [id, retoId]
+        );
+        if (!fila) {
+          saltados.push({ equipo: equipo.nombre, motivo: "ya tenía este reto" });
+          continue;
+        }
+        await registrarActividad(id, "reto", `${equipo.nombre} aceptó el reto bonus: ${reto.emoji} ${reto.titulo}`, `reto:${retoId}`);
+        asignados.push({ id: Number(fila.id), equipo: equipo.nombre });
+      }
+      if (!asignados.length) throw new ErrorHttp(409, `Nadie recibió el reto: ${saltados.map((s) => `${s.equipo} ${s.motivo}`).join("; ")}`);
+      res.status(201).json({ asignados, saltados });
+    })
+  );
+
+  app.post(
+    "/api/admin/retos/:id/completar",
+    envolver(async (req, res) => {
+      exigirPin(req);
+      await completarReto(req.params.id);
+      res.json({ asignados: await retosAsignados() });
+    })
+  );
+
+  app.delete(
+    "/api/admin/retos/:id",
+    envolver(async (req, res) => {
+      exigirPin(req);
+      const filas = await q("delete from retos_equipo where id = $1 returning equipo_id, reto_id", [Number(req.params.id) || 0]);
+      if (!filas.length) throw new ErrorHttp(404, "Ese reto no existe");
+      const [{ equipo_id, reto_id }] = filas;
+      await q("delete from actividad where equipo_id = $1 and clave in ($2, $3)", [equipo_id, `reto:${reto_id}`, `reto-ok:${reto_id}`]);
+      res.json({ asignados: await retosAsignados() });
     })
   );
 

@@ -127,6 +127,7 @@ function pintarEquipo() {
   if (document.activeElement !== $("url-app")) $("url-app").value = equipo.url_app || "";
   pintarMisiones();
   pintarCaos();
+  pintarRetos();
 }
 
 // ---------- Carta de caos ----------
@@ -179,6 +180,96 @@ $("caos-resolver").onclick = async () => {
   }
 };
 setInterval(pintarTiempoCaos, 1000);
+
+// ---------- Retos bonus ----------
+
+const retosMostrados = new Set(); // para animar solo cuando llega uno nuevo
+
+function pintarRetos() {
+  const cont = $("retos-bonus");
+  const retos = equipo.retos || [];
+  cont.innerHTML = "";
+  const vistos = new Set();
+  for (const item of retos) {
+    vistos.add(item.id);
+    cont.append(tarjetaReto(item));
+  }
+  for (const id of [...retosMostrados]) if (!vistos.has(id)) retosMostrados.delete(id);
+}
+
+function tarjetaReto(item) {
+  const r = item.reto;
+  const caja = document.createElement("section");
+  caja.className = `reto-bonus${item.completado ? " ok" : ""}`;
+
+  const etiqueta = document.createElement("p");
+  etiqueta.className = "reto-bonus-etiqueta";
+  etiqueta.textContent = "🎖️ Reto bonus";
+  const titulo = document.createElement("h2");
+  titulo.textContent = `${r.emoji} ${r.titulo}`;
+  const meta = document.createElement("p");
+  meta.className = "reto-bonus-meta";
+  meta.textContent = `${r.nivel} · ${r.duracion}`;
+  caja.append(etiqueta, titulo, meta);
+
+  if (item.completado) {
+    const ins = document.createElement("p");
+    ins.className = "insignia";
+    ins.textContent = "🏅 ¡Reto completado! Crack.";
+    caja.append(ins);
+    return caja;
+  }
+
+  const objetivo = document.createElement("p");
+  objetivo.className = "reto-bonus-objetivo";
+  objetivo.textContent = r.objetivo;
+  const porque = document.createElement("p");
+  porque.className = "reto-bonus-porque";
+  porque.textContent = r.porque;
+  caja.append(objetivo, porque);
+
+  const ol = document.createElement("ol");
+  for (const paso of r.pasos) {
+    const li = document.createElement("li");
+    const b = document.createElement("b");
+    b.textContent = paso.titulo + ". ";
+    li.append(b, document.createTextNode(paso.detalle));
+    ol.append(li);
+  }
+  caja.append(ol);
+
+  const listo = document.createElement("p");
+  listo.className = "reto-bonus-listo";
+  const b = document.createElement("b");
+  b.textContent = "Listo cuando: ";
+  listo.append(b, document.createTextNode(r.listoCuando));
+  caja.append(listo);
+
+  const boton = document.createElement("button");
+  boton.type = "button";
+  boton.className = "boton";
+  boton.textContent = "🏅 ¡Lo logramos!";
+  boton.onclick = async () => {
+    boton.disabled = true;
+    try {
+      const resp = await api(`/api/equipos/yo/retos/${item.id}/completar`, { metodo: "POST", codigo });
+      equipo = resp.equipo;
+      pintarEquipo();
+    } catch (err) {
+      boton.disabled = false;
+      alert(err.message);
+    }
+  };
+  caja.append(boton);
+
+  if (!retosMostrados.has(item.id)) {
+    retosMostrados.add(item.id);
+    caja.classList.add("llegando");
+    setTimeout(() => caja.scrollIntoView({ behavior: "smooth", block: "center" }), 100);
+  }
+  return caja;
+}
+
 
 function pintarMisiones() {
   const contenedor = $("misiones");
@@ -288,10 +379,12 @@ setInterval(async () => {
     const r = await api("/api/equipos/yo", { codigo });
     reloj.actualizar(r.evento);
     const idCaos = (e) => (e.caos ? e.caos.id : null);
+    const firmaRetos = (e) => (e.retos || []).map((x) => `${x.id}:${x.completado}`).join();
     if (
       r.equipo.pasosHechos.join() !== equipo.pasosHechos.join() ||
       r.equipo.participantes.length !== equipo.participantes.length ||
-      idCaos(r.equipo) !== idCaos(equipo)
+      idCaos(r.equipo) !== idCaos(equipo) ||
+      firmaRetos(r.equipo) !== firmaRetos(equipo)
     ) {
       equipo = r.equipo;
       pintarEquipo();

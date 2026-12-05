@@ -207,6 +207,58 @@ test("lluvia de meteoritos: una carta al azar por equipo, sin respuesta para el 
   assert.strictEqual((await pedir("POST", "/api/admin/caos", { equipos: [], carta: "x" }, admin)).estado, 400);
 });
 
+test("retos bonus: el facilitador los asigna, el equipo los ve y los completa", async () => {
+  const otro = await pedir("POST", "/api/equipos", { ...nuevo, nombre: "Nube Veloz", participantes: ["Sara"] });
+  const codigoOtro = otro.cuerpo.codigo;
+
+  assert.strictEqual((await pedir("POST", "/api/admin/retos", { reto: "una-sola-nube", equipos: [] })).estado, 401);
+  const { cuerpo: cat } = await pedir("GET", "/api/admin/retos", null, admin);
+  assert.ok(cat.catalogo.length >= 1);
+  assert.ok(cat.catalogo[0].notasDocente, "el facilitador ve las notas docente");
+
+  const { cuerpo: yo0 } = await pedir("GET", "/api/equipos/yo", null, equipo());
+  const idMio = yo0.equipo.id;
+  assert.strictEqual((await pedir("POST", "/api/admin/retos", { reto: "inventado", equipos: [idMio] }, admin)).estado, 400);
+  assert.strictEqual((await pedir("POST", "/api/admin/retos", { reto: "una-sola-nube", equipos: [] }, admin)).estado, 400);
+
+  const asignar = await pedir("POST", "/api/admin/retos", { reto: "una-sola-nube", equipos: [idMio] }, admin);
+  assert.strictEqual(asignar.estado, 201);
+  assert.strictEqual(asignar.cuerpo.asignados.length, 1);
+  // No se asigna dos veces
+  const otraVez = await pedir("POST", "/api/admin/retos", { reto: "una-sola-nube", equipos: [idMio] }, admin);
+  assert.strictEqual(otraVez.estado, 409);
+
+  // El equipo ve el reto con pasos, pero sin notas docente
+  const { cuerpo: yo } = await pedir("GET", "/api/equipos/yo", null, equipo());
+  assert.strictEqual(yo.equipo.retos.length, 1);
+  assert.ok(yo.equipo.retos[0].reto.pasos.length > 0);
+  assert.strictEqual(yo.equipo.retos[0].reto.notasDocente, undefined);
+  assert.strictEqual(yo.equipo.retos[0].completado, false);
+
+  // La proyección marca al equipo con reto activo y lo anuncia
+  const { cuerpo: t } = await pedir("GET", "/api/tablero");
+  assert.ok(t.equipos.find((e) => e.id === idMio).reto);
+  assert.strictEqual(t.actividad.filter((a) => a.tipo === "reto").length, 1);
+
+  // Otro equipo no puede completar un reto ajeno
+  const ajeno = await pedir("POST", `/api/equipos/yo/retos/${yo.equipo.retos[0].id}/completar`, null, { "X-Codigo-Equipo": codigoOtro });
+  assert.strictEqual(ajeno.estado, 404);
+
+  // El equipo lo completa
+  const completo = await pedir("POST", `/api/equipos/yo/retos/${yo.equipo.retos[0].id}/completar`, null, equipo());
+  assert.strictEqual(completo.cuerpo.equipo.retos[0].completado, true);
+  assert.strictEqual((await pedir("GET", "/api/tablero")).cuerpo.equipos.find((e) => e.id === idMio).reto, null);
+  assert.ok((await pedir("GET", "/api/tablero")).cuerpo.actividad.some((a) => /completó el reto bonus/.test(a.mensaje)));
+
+  // El facilitador también puede asignar a varios, completar y retirar
+  const multi = await pedir("POST", "/api/admin/retos", { reto: "una-sola-nube", equipos: [otro.cuerpo.equipo.id] }, admin);
+  assert.strictEqual(multi.estado, 201);
+  const { cuerpo: lista } = await pedir("GET", "/api/admin/retos", null, admin);
+  const activo = lista.asignados.find((a) => a.equipo.nombre === "Nube Veloz" && !a.completado_en);
+  const retirado = await pedir("DELETE", `/api/admin/retos/${activo.id}`, null, admin);
+  assert.strictEqual(retirado.cuerpo.asignados.filter((a) => a.equipo.nombre === "Nube Veloz").length, 0);
+});
+
 test("limpiar borra todo y reinicia el reloj", async () => {
   assert.strictEqual((await pedir("POST", "/api/admin/limpiar", { confirmar: "no" }, admin)).estado, 400);
   await pedir("POST", "/api/admin/limpiar", { confirmar: "BORRAR" }, admin);

@@ -43,6 +43,8 @@ async function refrescar() {
   pintarEquipos(t.equipos, new Map(conIds.map((e) => [e.id, e.participantes])));
   const caos = await api("/api/admin/caos", { pin });
   pintarCaos(t.equipos, caos);
+  const retos = await api("/api/admin/retos", { pin });
+  pintarRetos(t.equipos, retos);
 }
 
 // Lo que el facilitador está escribiendo en cada equipo: sobrevive al refresco cada 4 s
@@ -335,6 +337,145 @@ function pintarTiemposCaos() {
   });
 }
 setInterval(pintarTiemposCaos, 1000);
+
+// ---------- Retos bonus ----------
+
+const retoElegidos = new Set();
+let retoConocidos = new Set();
+let catalogoRetos = [];
+
+function pintarRetos(equipos, { catalogo, asignados }) {
+  catalogoRetos = catalogo;
+  const select = $("reto-cual");
+  if (!select.options.length) {
+    for (const r of catalogo) select.append(new Option(`${r.emoji} ${r.titulo}`, r.id));
+    select.onchange = pintarRetoElegido;
+    pintarRetoElegido();
+  }
+
+  // Equipos: los nuevos entran marcados; se puede reasignar aunque ya tengan otro reto distinto
+  for (const e of equipos) if (!retoConocidos.has(e.id)) retoElegidos.add(e.id);
+  retoConocidos = new Set(equipos.map((e) => e.id));
+  for (const id of [...retoElegidos]) if (!retoConocidos.has(id)) retoElegidos.delete(id);
+
+  const retoId = select.value;
+  const yaTienen = new Set(asignados.filter((a) => a.reto.id === retoId && !a.completado_en).map((a) => a.equipo.id));
+  const caja = $("reto-equipos");
+  caja.innerHTML = equipos.length ? "" : "<p class='sub'>Aún no hay equipos.</p>";
+  for (const e of equipos) {
+    const tiene = yaTienen.has(e.id);
+    const etiqueta = document.createElement("label");
+    etiqueta.className = `caos-equipo${tiene ? " ocupado" : ""}`;
+    const casilla = document.createElement("input");
+    casilla.type = "checkbox";
+    casilla.disabled = tiene;
+    casilla.checked = !tiene && retoElegidos.has(e.id);
+    casilla.onchange = () => (casilla.checked ? retoElegidos.add(e.id) : retoElegidos.delete(e.id));
+    etiqueta.append(casilla, document.createTextNode(` ${e.icono} ${e.nombre}`));
+    if (tiene) { const s = document.createElement("small"); s.textContent = " ya lo tiene"; etiqueta.append(s); }
+    caja.append(etiqueta);
+  }
+
+  const activos = asignados.filter((a) => !a.completado_en);
+  const hechos = asignados.filter((a) => a.completado_en);
+  const lista = $("reto-activos");
+  lista.innerHTML = activos.length ? "" : "<p class='sub'>Ningún reto asignado.</p>";
+  for (const a of activos) lista.append(filaReto(a));
+  $("n-reto-ok").textContent = hechos.length;
+  const listaOk = $("reto-completados");
+  listaOk.innerHTML = "";
+  for (const a of hechos) listaOk.append(filaReto(a));
+}
+
+function pintarRetoElegido() {
+  const r = catalogoRetos.find((x) => x.id === $("reto-cual").value);
+  if (!r) return;
+  $("reto-resumen").textContent = `${r.nivel} · ${r.duracion} · ${r.objetivo}`;
+  const cont = $("reto-detalle");
+  cont.innerHTML = "";
+  const ol = document.createElement("ol");
+  for (const paso of r.pasos) {
+    const li = document.createElement("li");
+    const b = document.createElement("b");
+    b.textContent = paso.titulo + ": ";
+    li.append(b, document.createTextNode(paso.detalle));
+    ol.append(li);
+  }
+  cont.append(ol);
+  const listo = document.createElement("p");
+  listo.innerHTML = "<b>Listo cuando:</b> ";
+  listo.append(document.createTextNode(r.listoCuando));
+  cont.append(listo);
+  if (r.notasDocente) {
+    const notas = document.createElement("p");
+    notas.className = "notas-docente";
+    const b = document.createElement("b");
+    b.textContent = "Para ti: ";
+    notas.append(b, document.createTextNode(r.notasDocente));
+    cont.append(notas);
+  }
+  // Al cambiar de reto, recalcular qué equipos ya lo tienen en el próximo refresco
+  refrescar().catch(() => {});
+}
+
+function filaReto(a) {
+  const fila = document.createElement("div");
+  fila.className = `reto-lanzado${a.completado_en ? " ok" : ""}`;
+  const titulo = document.createElement("strong");
+  titulo.textContent = `${a.equipo.icono} ${a.equipo.nombre} · ${a.reto.emoji} ${a.reto.titulo}`;
+  fila.append(titulo);
+  if (a.completado_en) {
+    const t = document.createElement("time");
+    t.textContent = "🏅 completado";
+    fila.append(t);
+  } else {
+    const acciones = document.createElement("div");
+    acciones.className = "acciones";
+    const ok = document.createElement("button");
+    ok.type = "button";
+    ok.textContent = "🏅 Completado";
+    ok.onclick = () => accionReto(`/api/admin/retos/${a.id}/completar`, "POST", `${a.equipo.nombre} completó el reto.`);
+    const quitar = document.createElement("button");
+    quitar.type = "button";
+    quitar.textContent = "Retirar";
+    quitar.onclick = () => { if (confirm(`¿Retirar el reto de ${a.equipo.nombre}?`)) accionReto(`/api/admin/retos/${a.id}`, "DELETE", "Reto retirado."); };
+    acciones.append(ok, quitar);
+    fila.append(acciones);
+  }
+  return fila;
+}
+
+async function accionReto(ruta, metodo, exito) {
+  try {
+    await api(ruta, { metodo, pin });
+    mensaje("msg-reto", exito, "exito");
+    refrescar();
+  } catch (err) {
+    mensaje("msg-reto", err.message);
+  }
+}
+
+$("reto-todos").onclick = () => document.querySelectorAll("#reto-equipos input:not(:disabled)").forEach((c) => { c.checked = true; c.onchange(); });
+$("reto-ninguno").onclick = () => document.querySelectorAll("#reto-equipos input").forEach((c) => { c.checked = false; c.onchange(); });
+
+$("asignar-reto").onclick = async () => {
+  const equipos = [...retoElegidos];
+  if (!equipos.length) return mensaje("msg-reto", "Marca al menos un equipo.");
+  const boton = $("asignar-reto");
+  boton.disabled = true;
+  try {
+    const r = await api("/api/admin/retos", { metodo: "POST", pin, cuerpo: { reto: $("reto-cual").value, equipos } });
+    const nombres = r.asignados.map((a) => a.equipo).join(", ");
+    const saltos = r.saltados.length ? ` · Sin cambios: ${r.saltados.map((x) => `${x.equipo} ${x.motivo}`).join("; ")}` : "";
+    mensaje("msg-reto", `🎖️ Reto asignado a ${nombres}${saltos}`, "exito");
+    await refrescar();
+  } catch (err) {
+    mensaje("msg-reto", err.message);
+  } finally {
+    boton.disabled = false;
+  }
+};
+
 
 $("caos-todos").onclick = () => {
   document.querySelectorAll("#caos-equipos input:not(:disabled)").forEach((c) => { c.checked = true; c.onchange(); });

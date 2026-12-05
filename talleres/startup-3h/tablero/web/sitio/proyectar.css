@@ -213,3 +213,12 @@ body.temblor { animation: temblor 0.45s ease-in-out; }
 @media (prefers-reduced-motion: reduce) {
   .carril.con-caos, .carril.impactado, body.temblor { animation: none; }
 }
+
+/* ---------- Reto bonus: insignia en el carril ---------- */
+.carril.con-reto { border-color: var(--c-cian); }
+.chip-reto {
+  position: absolute; right: calc(var(--w) * 1.15); top: 50%; transform: translateY(-50%); z-index: 3; max-width: 46%;
+  background: #04222b; color: #fff; border: 2px solid var(--c-cian); border-radius: 30px; padding: 0.3vh 0.9vw;
+  font-size: clamp(11px, 0.95vw, 20px); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 0 1.5vh color-mix(in srgb, var(--c-cian) 50%, transparent);
+}

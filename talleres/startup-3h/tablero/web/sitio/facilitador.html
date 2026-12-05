@@ -57,6 +57,19 @@
     .carta-lanzada details { margin-top: 6px; font-size: 14px; }
     .carta-lanzada details p { margin: 6px 0 0; }
     @media (prefers-reduced-motion: reduce) { .caos-meteoro, .caos-boom, .caos-lanzador.sacudida { animation: none; } }
+    .reto-panel { border-left: 8px solid var(--cian, #11c9ee); }
+    .reto-resumen { font-size: 15px; color: var(--texto-suave); margin: 8px 0; }
+    .reto-notas, .reto-historial { margin: 6px 0; font-size: 14px; }
+    .reto-notas summary { cursor: pointer; font-weight: 700; }
+    .reto-notas ol { margin: 8px 0 0; padding-left: 20px; }
+    .reto-notas li { margin-bottom: 6px; }
+    .reto-notas .notas-docente { background: #fff; border-left: 4px solid var(--cian, #11c9ee); padding: 8px 10px; margin-top: 10px; }
+    .reto-boton { background: var(--cian, #11c9ee); color: #000; font-size: 17px; padding: 12px 22px; }
+    .reto-lanzado { background: #fff; border-left: 6px solid var(--cian, #11c9ee); padding: 10px 12px; margin-bottom: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .reto-lanzado.ok { border-left-color: var(--verde); }
+    .reto-lanzado strong { flex: 1; min-width: 180px; }
+    .reto-lanzado time { color: var(--texto-suave); font-size: 14px; }
+    .reto-lanzado .acciones button { background: none; border: 2px solid var(--linea); padding: 4px 10px; cursor: pointer; font-size: 14px; }
   </style>
 </head>
 <body>
@@ -138,6 +151,26 @@
         <h3 class="caos-subtitulo">En juego</h3>
         <div id="caos-activas"><p class="sub">Ninguna carta en juego.</p></div>
         <details class="caos-historial"><summary>Resueltas (<span id="n-resueltas">0</span>)</summary><div id="caos-resueltas"></div></details>
+      </section>
+
+      <section class="tarjeta reto-panel" id="seccion-reto">
+        <h2>🎖️ Retos bonus</h2>
+        <p class="sub" style="font-size:15px; margin-top:0">Para los equipos que van rápido: asígnales un reto extra que suma, sin sacarlos de la carrera. Eliges cuál y a quién.</p>
+        <label class="campo">Reto
+          <select id="reto-cual"></select>
+        </label>
+        <p class="reto-resumen" id="reto-resumen"></p>
+        <details class="reto-notas"><summary>Pasos y notas para ti</summary><div id="reto-detalle"></div></details>
+        <div class="caos-equipos-cabecera" style="margin-top:12px">
+          <strong>¿A quién se lo das?</strong>
+          <span><button type="button" class="enlace" id="reto-todos">Todos</button> · <button type="button" class="enlace" id="reto-ninguno">Ninguno</button></span>
+        </div>
+        <div id="reto-equipos" class="caos-equipos"></div>
+        <button type="button" class="boton reto-boton" id="asignar-reto" style="margin-top:14px">🎖️ Asignar reto</button>
+        <p class="mensaje" id="msg-reto" role="status"></p>
+        <h3 class="caos-subtitulo">En curso</h3>
+        <div id="reto-activos"><p class="sub">Ningún reto asignado.</p></div>
+        <details class="caos-historial"><summary>Completados (<span id="n-reto-ok">0</span>)</summary><div id="reto-completados"></div></details>
       </section>
 
       <section class="tarjeta">

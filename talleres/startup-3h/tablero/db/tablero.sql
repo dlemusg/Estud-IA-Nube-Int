@@ -51,7 +51,7 @@ create table avances (
 create table actividad (
   id         bigint generated always as identity primary key,
   equipo_id  bigint references equipos (id) on delete cascade,
-  tipo       text not null check (tipo in ('registro', 'mision', 'orbita', 'reloj', 'caos')),
+  tipo       text not null check (tipo in ('registro', 'mision', 'orbita', 'reloj', 'caos', 'reto')),
   mensaje    text not null,
   clave      text,                      -- 'mision:m2', 'orbita'…: cada logro se anuncia una sola vez
   creado_en  timestamptz not null default now(),
@@ -68,6 +68,16 @@ create table cartas_caos (
   unique (equipo_id, carta_id)          -- a un equipo no le cae dos veces la misma carta
 );
 
+-- Retos bonus que el facilitador asigna a los equipos rápidos. El catálogo vive en la API (retos.js).
+create table retos_equipo (
+  id            bigint generated always as identity primary key,
+  equipo_id     bigint not null references equipos (id) on delete cascade,
+  reto_id       text not null,
+  asignado_en   timestamptz not null default now(),
+  completado_en timestamptz,
+  unique (equipo_id, reto_id)           -- un reto se asigna una sola vez por equipo
+);
+
 -- Solo la API entra (con el usuario dueño, vía DATABASE_URL). Las llaves públicas no ven nada.
 alter table evento enable row level security;
 alter table equipos enable row level security;
@@ -75,3 +85,4 @@ alter table participantes enable row level security;
 alter table avances enable row level security;
 alter table actividad enable row level security;
 alter table cartas_caos enable row level security;
+alter table retos_equipo enable row level security;

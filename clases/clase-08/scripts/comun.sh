@@ -24,12 +24,19 @@ py() {
     "$IMAGEN" python -c "$(cat "$archivo")" "$@"
 }
 
+# NULO: el «agujero negro» donde curl tira lo que no queremos ver.
+# En Git Bash, curl es un programa de Windows y no entiende /dev/null (y como MSYS_NO_PATHCONV=1,
+# Git Bash ya no lo traduce): allá se llama NUL. En Linux y macOS es /dev/null.
+# Regla de estos scripts: curl nunca escribe en un archivo; lo que haya que guardar sale por la
+# salida estándar y lo guarda bash con > (bash sí entiende las rutas como /tmp).
+if command -v cygpath >/dev/null 2>&1; then NULO=NUL; else NULO=/dev/null; fi
+
 # codigo URL [opciones de curl]  → solo el código HTTP
-codigo() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$@"; }
+codigo() { curl -s -o "$NULO" -w '%{http_code}' --max-time 10 "$@"; }
 
 # radicar  → radica una solicitud de prueba (sin datos reales) y devuelve el código HTTP
 radicar() {
-  curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X POST "$URL/solicitudes" \
+  curl -s -o "$NULO" -w '%{http_code}' --max-time 15 -X POST "$URL/solicitudes" \
     -H "Content-Type: application/json" "$@" \
     -d "{\"ciudadano\":\"Ciudadana de prueba\",\"tipo\":\"certificado_residencia\",\"fecha_documento\":\"$(date +%F)\"}"
 }

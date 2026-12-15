@@ -117,7 +117,7 @@ cd "$CLASE/proyectos"
 for p in mercado-raices bici-barrio biblioteca-barrio; do
   docker compose -f "$p.yaml" up -d --build --wait --quiet-pull > /tmp/c8_p_$p 2>&1
   case $p in mercado-raices) ruta=/productos;; bici-barrio) ruta=/estaciones;; *) ruta=/;; esac
-  { echo "\$ curl -i -H 'X-Request-ID: prueba-$p' http://localhost:8080$ruta  (cabeceras)"; curl -s -D - -o /dev/null -H "X-Request-ID: prueba-$p" "http://localhost:8080$ruta" | tr -d '\r' | grep -iE '^HTTP|^x-request-id'
+  { echo "\$ curl -i -H 'X-Request-ID: prueba-$p' http://localhost:8080$ruta  (cabeceras)"; curl -s -D - -o "$NULO" -H "X-Request-ID: prueba-$p" "http://localhost:8080$ruta" | tr -d '\r' | grep -iE '^HTTP|^x-request-id'
     echo; echo "\$ docker compose -f $p.yaml logs borde | grep prueba-$p"; docker compose -f "$p.yaml" logs --no-log-prefix borde | grep "prueba-$p"; } > /tmp/c8_salida_$p 2>&1
   revisar "$p: el borde responde y escribe su línea JSON con el request_id" "grep -q '\"request_id\":\"prueba-$p\"' /tmp/c8_salida_$p"
   cat /tmp/c8_salida_$p
@@ -150,7 +150,7 @@ cp proyectos/mi-proyecto.plantilla.yaml "$P/compose.observacion.yaml"
   { echo '$ docker compose -f compose.observacion.yaml config -q'; docker compose -f compose.observacion.yaml config -q && echo "(nada: está bien escrito)"
     docker compose -f compose.observacion.yaml up -d --build --wait --quiet-pull > /dev/null 2>&1
     echo; echo '$ curl -i -H "X-Request-ID: mi-prueba-1" http://localhost:8080/productos   (cabeceras)'
-    curl -s -D - -o /dev/null -H "X-Request-ID: mi-prueba-1" http://localhost:8080/productos | tr -d '\r' | grep -iE '^HTTP|^x-request-id'
+    curl -s -D - -o "$NULO" -H "X-Request-ID: mi-prueba-1" http://localhost:8080/productos | tr -d '\r' | grep -iE '^HTTP|^x-request-id'
     echo; echo '$ docker compose -f compose.observacion.yaml logs borde | grep mi-prueba-1'
     docker compose -f compose.observacion.yaml logs --no-log-prefix borde | grep mi-prueba-1
     docker compose -f compose.observacion.yaml down -v > /dev/null 2>&1; } > /tmp/c8_propio 2>&1 )

@@ -16,7 +16,7 @@ while [ "$(date +%s)" -lt "$fin" ]; do
   radicar >> "$codigos"; echo >> "$codigos"
   codigo "$URL/solicitudes" >> "$codigos"; echo >> "$codigos"
   if [ $((n % 5)) -eq 0 ]; then   # de vez en cuando, un ciudadano se equivoca: eso es un 400, no un error del sistema
-    curl -s -o /dev/null -w '%{http_code}\n' --max-time 15 -X POST "$URL/solicitudes" -H "Content-Type: application/json" -d '{"ciudadano":""}' >> "$codigos"
+    curl -s -o "$NULO" -w '%{http_code}\n' --max-time 15 -X POST "$URL/solicitudes" -H "Content-Type: application/json" -d '{"ciudadano":""}' >> "$codigos"
   fi
   sleep 0.3
 done

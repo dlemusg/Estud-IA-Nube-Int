@@ -21,9 +21,9 @@ if [ -z "$TID" ]; then
 fi
 echo "trace_id: $TID"
 for _ in $(seq 1 15); do   # Tempo tarda unos segundos en recibirla
-  curl -s --max-time 5 "$GRAFANA/api/datasources/proxy/uid/tempo/api/traces/$TID" -o /tmp/c8_traza.json
-  py tramos.py < /tmp/c8_traza.json > /tmp/c8_tramos.txt 2>/dev/null && { cat /tmp/c8_tramos.txt; exit 0; }
+  traza=$(curl -s --max-time 5 "$GRAFANA/api/datasources/proxy/uid/tempo/api/traces/$TID")
+  tramos=$(printf '%s' "$traza" | py tramos.py 2>/dev/null) && { printf '%s\n' "$tramos"; exit 0; }
   sleep 2
 done
-echo "No encontré la traza en Tempo. Respuesta: $(head -c 300 /tmp/c8_traza.json)"
+echo "No encontré la traza en Tempo. Respuesta: $(printf '%s' "$traza" | head -c 300)"
 exit 1

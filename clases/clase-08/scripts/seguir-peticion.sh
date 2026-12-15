@@ -10,11 +10,17 @@ ID="${1:-}"
 if [ -z "$ID" ]; then
   ID="prueba-$(date +%H%M%S)-$RANDOM"
   titulo "1 · Radico una solicitud y le pongo nombre a la petición: $ID"
-  curl -s -D /tmp/c8_cab -o /tmp/c8_cuerpo --max-time 15 -X POST "$URL/solicitudes" \
+  # -i: la respuesta completa (cabeceras y cuerpo) sale por pantalla y la guarda bash en una variable.
+  # Sin archivos temporales: en Git Bash, curl no entiende rutas como /tmp/...
+  respuesta=$(curl -s -i --max-time 15 -X POST "$URL/solicitudes" \
     -H "Content-Type: application/json" -H "X-Request-ID: $ID" \
-    -d "{\"ciudadano\":\"Ciudadana de prueba\",\"tipo\":\"certificado_residencia\",\"fecha_documento\":\"$(date +%F)\"}"
-  echo "  Respuesta: $(head -1 /tmp/c8_cab | tr -d '\r')"
-  grep -i '^x-' /tmp/c8_cab | tr -d '\r' | sed 's/^/  /'
+    -d "{\"ciudadano\":\"Ciudadana de prueba\",\"tipo\":\"certificado_residencia\",\"fecha_documento\":\"$(date +%F)\"}" | tr -d '\r')
+  if [ -z "$respuesta" ]; then
+    echo "  No hubo respuesta de $URL. ¿Está encendido el laboratorio? (cd laboratorio && docker compose ps)"
+    exit 1
+  fi
+  echo "  Respuesta: $(printf '%s\n' "$respuesta" | head -1)"
+  printf '%s\n' "$respuesta" | sed '/^$/q' | grep -i '^x-' | sed 's/^/  /'
   sleep 1
 fi
 

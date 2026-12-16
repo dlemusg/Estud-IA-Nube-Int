@@ -46,6 +46,8 @@ En la Clase 5 creaste entornos con Terraform y *workspaces*. En la Clase 10 son 
 
 ### Promover: el mismo artefacto, entorno por entorno
 
+![Cómo llega una versión a producción](../clases/clase-10/img/promocion.png)
+
 **Promover** es llevar **la misma versión** que ya se probó en un entorno al siguiente. La palabra clave es *la misma*:
 
 - ✔ Se construye la imagen `villa-nube:1.2.0` **una vez**, se prueba en desarrollo y **esa misma** imagen pasa a producción.
@@ -71,6 +73,71 @@ kubectl kustomize entornos/produccion
 
 Otra herramienta muy usada para lo mismo es **Helm** (plantillas con valores por entorno). Argo CD entiende las dos.
 
+### kustomize paso a paso
+
+kustomize trabaja con tres ideas: una **base**, unos **entornos** (también llamados *overlays*) y el **resultado armado**. Nadie edita el resultado: se arma cada vez.
+
+**La base** (`base/kustomization.yaml`) solo lista los archivos comunes:
+
+```yaml
+resources:
+  - base-de-datos.yaml
+  - villa-nube.yaml
+```
+
+**Un entorno** (`entornos/produccion/kustomization.yaml`) dice qué cambia respecto a la base:
+
+```yaml
+namespace: produccion          # todo va a este namespace
+resources:
+  - ../../base                 # parte de la base
+images:
+  - name: villa-nube           # donde la base diga "image: villa-nube:…"
+    newTag: "1.1.0"            # …pon esta versión
+replicas:
+  - name: villa-nube           # el Deployment llamado villa-nube
+    count: 2                   # …con 2 copias
+patches:
+  - path: configuracion.yaml   # y súmale estas variables
+```
+
+**El parche** (`configuracion.yaml`) es un pedazo de Deployment con solo lo que se agrega o cambia. kustomize lo «funde» con la base usando los nombres: el contenedor `api` y las variables por su `name`. Lo que no menciona, se queda como estaba.
+
+**El resultado armado** se ve con `kubectl kustomize entornos/produccion`. Un fragmento real:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: villa-nube
+  namespace: produccion
+spec:
+  replicas: 2
+  template:
+    spec:
+      containers:
+      - name: api
+        image: villa-nube:1.1.0
+        env:
+        - name: DIAS_VIGENCIA_DOCUMENTO
+          value: "90"
+        - name: CANAL_ATENCION
+          value: ventanilla-virtual
+        - name: DB_HOST
+          value: villa-nube-db
+```
+
+**kustomize o Helm.** Las dos herramientas resuelven «lo mismo con diferencias por entorno», de forma distinta:
+
+| | kustomize | Helm |
+|---|---|---|
+| Cómo | YAML normal + parches por entorno | Plantillas con huecos (`{{ .Values.replicas }}`) + un archivo de valores por entorno |
+| Viene con | `kubectl` (no hay que instalar nada) | Se instala aparte |
+| Bueno para | Tus propias aplicaciones, cambios pequeños por entorno | Instalar software de otros (una base de datos, Argo CD mismo), muchas opciones |
+| Riesgo | Muchos parches se vuelven difíciles de seguir | Plantillas complejas que nadie entiende |
+
+Argo CD entiende las dos. Muchos equipos usan Helm para lo que instalan de terceros y kustomize para lo propio.
+
 ### La configuración también se promueve
 
 El error más común de la Clase 10 (y de la vida real): la versión nueva necesita una variable nueva (`CANAL_ATENCION` en la 1.1.0). Se agrega en desarrollo, funciona, se promueve la versión a producción… y **se olvida la variable**. Producción queda *Degraded*.
@@ -79,6 +146,69 @@ Dos formas de evitarlo:
 
 1. **Promover versión y configuración en el mismo cambio** (un pull request que toca los dos).
 2. **Que la aplicación no arranque sin su configuración** y que la sonda de *readiness* lo detecte (como la 1.1.0): así el error se ve en el rollout y no en la ciudadanía. Con `maxUnavailable: 0`, los pods viejos siguen atendiendo.
+
+### ¿Uno o dos repositorios?
+
+En la clase usaste **dos**: el del curso (con el código de Villa Nube) y tu `villa-nube-entrega` (solo configuración). Es la forma más común con GitOps:
+
+| | Repositorio de la aplicación | Repositorio de entrega (configuración) |
+|---|---|---|
+| Qué tiene | Código, Dockerfile, pruebas, workflow de CI | `base/`, `entornos/`, qué versión corre dónde |
+| Quién lo cambia | Desarrolladores, muchas veces al día | El pipeline de promoción y quien aprueba |
+| Su historial cuenta | Cómo cambió el código | Qué llegó a cada entorno, cuándo y quién lo autorizó |
+| Quién lo lee | El CI | Argo CD |
+
+Separarlos evita dos problemas: que cada commit de código dispare una sincronización, y que quien puede tocar el código pueda, sin más, cambiar producción. En proyectos pequeños también funciona **un solo repositorio** con una carpeta `entornos/`: es más simple, pero el historial mezcla código y despliegues.
+
+### Del commit a la imagen: el flujo completo
+
+En la clase las imágenes ya estaban construidas (Clase 6). En un equipo real el flujo completo junta las Clases 4 y 10:
+
+1. Alguien hace *merge* de un cambio de código en el **repositorio de la aplicación**.
+2. El CI (Clase 4) prueba, construye la imagen y la publica en un registro con una **versión fija** (`1.3.0` o el SHA del commit).
+3. El mismo CI abre un **pull request** en el **repositorio de entrega** que cambia `newTag` en `entornos/desarrollo`.
+4. Alguien revisa y acepta ese pull request (o se acepta solo, si las pruebas pasan). Argo CD lo aplica en desarrollo.
+5. Se prueba en desarrollo. La promoción a producción es otro pull request (o el workflow de la clase), **con aprobación**.
+
+Un ejemplo ilustrativo del paso 2 y 3 con GitHub Actions (no se ejecuta en el curso):
+
+```yaml
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write          # publicar en GHCR
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          push: true
+          tags: ghcr.io/mi-org/villa-nube:${{ github.sha }}
+
+  pedir-promocion:
+    needs: publicar
+    runs-on: ubuntu-latest
+    steps:
+      # Un token con permiso de escritura SOLO en el repositorio de entrega
+      - run: |
+          git clone https://x-access-token:${{ secrets.ENTREGA_TOKEN }}@github.com/mi-org/villa-nube-entrega
+          cd villa-nube-entrega
+          git checkout -b version-${{ github.sha }}
+          sed -i "s/newTag: .*/newTag: \"${{ github.sha }}\"/" entornos/desarrollo/kustomization.yaml
+          git commit -am "desarrollo: villa-nube ${{ github.sha }}"
+          git push origin HEAD
+          gh pr create --title "desarrollo: villa-nube ${{ github.sha }}" --body "Construida por ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        env:
+          GH_TOKEN: ${{ secrets.ENTREGA_TOKEN }}
+```
+
+Fíjate en el token: el CI de la aplicación **no** tiene credenciales del clúster, solo permiso de abrir pull requests en el repositorio de entrega. Hay herramientas que automatizan el paso 3 (Argo CD Image Updater, Flux Image Automation), pero el principio es el mismo: la versión nueva entra a Git, no al clúster.
 
 ## 4 · Aprobaciones: quién decide y con qué información
 
@@ -110,6 +240,19 @@ Una aprobación solo vale lo que vale la información de quien aprueba. «Aprob�
 
 Si la persona que aprueba no lee código (caso de la alcaldía), la evidencia debe estar en palabras y resultados: «P1 a P4 pasaron en desarrollo a las 10:32 con la 1.1.0; la configuración nueva es `CANAL_ATENCION` y ya está en producción».
 
+### Un ejemplo de solicitud de aprobación que sirve
+
+Así se vería el mensaje que acompaña una promoción a producción, escrito para alguien que no lee código:
+
+> **Promover Villa Nube 1.1.0 a producción**
+> - **Qué cambia:** la versión 1.1.0 muestra a la ciudadanía el canal de atención en cada solicitud. Necesita la variable `CANAL_ATENCION`, que ya está en la configuración de producción (commit `425abe4`).
+> - **Qué se probó:** en desarrollo, a las 10:32, las 4 pruebas de aceptación pasaron (radicar, consultar, documento vencido, salud).
+> - **Riesgo:** bajo. Si los pods nuevos no quedan listos, los de la versión anterior siguen atendiendo.
+> - **Cómo se vuelve atrás:** `git revert` de este commit; Argo CD lo aplica en menos de un minuto.
+> - **Cuándo:** hoy a las 3 p. m., fuera del pico de la mañana.
+
+Cinco líneas, y quien aprueba puede decidir sin abrir una terminal.
+
 ### ¿Y si la aprobación humana es «teatro»?
 
 A veces lo es: alguien aprueba sin mirar porque hay veinte aprobaciones al día. Cuando eso pasa, la aprobación da una **falsa sensación de control**. Los equipos que despliegan muchas veces al día la reemplazan por controles automáticos: pruebas de aceptación en el pipeline, **canary** con métricas (Clase 6), **alertas** (Clase 8) y **reversión automática** (herramientas como Argo Rollouts o Flagger). La decisión sigue existiendo; la toma una regla que se escribió con calma, no una persona apurada.
@@ -130,6 +273,8 @@ La comunidad OpenGitOps lo resume en cuatro principios:
 | **Reconciliado continuamente** | El agente compara lo real con lo deseado y corrige la diferencia | *self-heal*: el `kubectl scale` a mano se deshace |
 
 ### *Push* contra *pull*
+
+![¿Quién cambia el clúster? Push contra pull](../clases/clase-10/img/push-pull.png)
 
 | | *Push* (el pipeline empuja) | *Pull* (GitOps: el clúster jala) |
 |---|---|---|
@@ -159,7 +304,47 @@ Todo en Argo CD gira alrededor de un objeto `Application` (está en `clases/clas
 - **destination**: dónde aplicarlo (clúster y namespace).
 - **syncPolicy**: cómo. Con `automated` aplica solo cuando Git cambia; con `prune: true` borra del clúster lo que borraste de Git; con `selfHeal: true` deshace los cambios a mano.
 
+### La Application, línea por línea
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: villa-nube-produccion       # el nombre que ves en la página de Argo CD
+  namespace: argocd                 # las Applications viven donde vive Argo CD
+spec:
+  project: default                  # un "proyecto" de Argo CD limita qué repos y destinos se permiten
+  source:
+    repoURL: https://github.com/TU-USUARIO/villa-nube-entrega
+    targetRevision: main            # rama, etiqueta o commit
+    path: entornos/produccion       # la carpeta que se arma con kustomize
+  destination:
+    server: https://kubernetes.default.svc   # "este mismo clúster"
+    namespace: produccion
+  syncPolicy:
+    automated:                      # sin esto, Argo CD solo AVISA que hay diferencias
+      prune: true                   # borra del clúster lo que borraste de Git
+      selfHeal: true                # deshace los cambios hechos a mano
+    syncOptions:
+      - CreateNamespace=true        # crea el namespace si no existe
+```
+
+Sin `automated`, Argo CD sirve de **detector**: muestra `OutOfSync` y espera a que alguien pulse **Sync**. Algunos equipos lo usan así en producción al empezar, para ganar confianza.
+
+### Qué hace Argo CD en cada vuelta
+
+Cada 30 s en el laboratorio (por defecto, cada 2 o 3 minutos), para cada Application:
+
+1. **Trae** el repositorio en la rama indicada (el componente *repo-server*).
+2. **Arma** los manifiestos: aquí, `kustomize build entornos/produccion`.
+3. **Compara** lo armado con lo que hay en el clúster, objeto por objeto, campo por campo.
+4. **Decide la sincronía**: igual → `Synced`; distinto → `OutOfSync`.
+5. Si hay `automated` y está `OutOfSync`, **aplica** la diferencia (el componente *application-controller*).
+6. **Evalúa la salud** de cada objeto (un Deployment: ¿terminó su rollout?; un PVC: ¿está ligado?) y la resume en la salud de la aplicación.
+
 ### Dos preguntas distintas: sincronía y salud
+
+![Lo que te dice Argo CD](../clases/clase-10/img/estados-argocd.png)
 
 | Estado | Pregunta que responde | Valores |
 |---|---|---|
@@ -171,6 +356,65 @@ Puedes estar **Synced y Degraded** a la vez (la 1.1.0 sin su variable: se aplic�
 ### Cada cuánto mira
 
 Por defecto, Argo CD revisa el repositorio cada 2 o 3 minutos (`timeout.reconciliation`, más un pequeño margen al azar). En el laboratorio lo bajamos a 30 s para no esperar. En producción real se configura un **webhook**: GitHub avisa a Argo CD en el momento del `push`, y la revisión periódica queda como respaldo. El botón **Refresh** (o `scripts/sincronizar-ya.sh`) pide una revisión inmediata.
+
+### Opciones útiles que vas a encontrar
+
+| Opción | Qué hace | Cuándo usarla |
+|---|---|---|
+| `CreateNamespace=true` | Crea el namespace destino | Casi siempre, como en la clase |
+| `PruneLast=true` | Borra lo sobrante al final de la sincronización | Cuando el orden importa |
+| `ServerSideApply=true` | Aplica del lado del servidor | Manifiestos muy grandes (como los del propio Argo CD) |
+| `ignoreDifferences` | Ignora campos que otro controla | Un autoescalador (HPA) cambia `replicas`: si no lo ignoras, *self-heal* pelea con él |
+
+El último caso es real y frecuente. Si un *HorizontalPodAutoscaler* sube las réplicas a 6 por carga y Git dice 2, Argo CD las bajaría a 2 en segundos. La solución:
+
+```yaml
+spec:
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      jsonPointers:
+        - /spec/replicas
+  syncPolicy:
+    syncOptions:
+      - RespectIgnoreDifferences=true
+```
+
+### Muchas aplicaciones: ApplicationSet
+
+Escribiste dos Applications casi iguales. Con diez entornos o tres clústeres, copiarlas se vuelve un problema. Un **ApplicationSet** las genera desde una lista (en el laboratorio su controlador está apagado para ahorrar memoria):
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: villa-nube
+  namespace: argocd
+spec:
+  goTemplate: true
+  generators:
+    - list:
+        elements:
+          - entorno: desarrollo
+          - entorno: produccion
+  template:
+    metadata:
+      name: "villa-nube-{{.entorno}}"
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/TU-USUARIO/villa-nube-entrega
+        targetRevision: main
+        path: "entornos/{{.entorno}}"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{.entorno}}"
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true]
+```
+
+Otros generadores crean una aplicación por cada carpeta del repositorio (`git`) o por cada clúster registrado (`clusters`).
 
 ### Volver atrás: Git, no el botón
 
@@ -309,6 +553,21 @@ Tres formas comunes de resolverlo:
 | **SOPS** | Cifras los valores del YAML con una llave (de la nube o propia); Argo CD o Flux los descifran al aplicar | Quieres el secreto junto a la configuración |
 | **External Secrets** | En Git va solo **dónde** está el secreto; el operador lo trae de AWS Secrets Manager, Google Secret Manager o Azure Key Vault | Ya usas un almacén de secretos de la nube |
 
+Un ejemplo con Sealed Secrets (ilustrativo):
+
+```bash
+# 1. El Secret normal, solo en tu computador (nunca en Git)
+kubectl create secret generic villa-nube-db -n produccion \
+  --from-literal=POSTGRES_PASSWORD='una-clave-larga' --dry-run=client -o yaml > secreto.yaml
+
+# 2. Se cifra con la llave pública del controlador del clúster
+kubeseal --format yaml < secreto.yaml > entornos/produccion/secreto-sellado.yaml
+rm secreto.yaml
+
+# 3. Lo cifrado sí va a Git; solo el clúster lo puede abrir
+git add entornos/produccion/secreto-sellado.yaml && git commit -m "produccion: clave sellada"
+```
+
 ## 9 · Errores comunes
 
 | Error | Qué pasa | Cómo evitarlo |
@@ -322,7 +581,36 @@ Tres formas comunes de resolverlo:
 | Volver atrás con `rollout undo` teniendo GitOps | Argo CD vuelve a poner la versión de Git | `git revert` |
 | Creer que `git revert` arregla los datos | La versión vieja no entiende el esquema nuevo | Migraciones compatibles hacia atrás |
 
-## 10 · Lo que sigue después del curso
+## 10 · Casos por sector
+
+Ejemplos ilustrativos, construidos a partir de prácticas comunes. No son empresas reales.
+
+**Banca y sector regulado.** El problema no es la velocidad sino la **evidencia**: cada cambio a producción debe tener autor, aprobación y registro para la auditoría.
+
+- Producción en un clúster y una cuenta separados; solo Argo CD aplica allí.
+- *Required reviewers* con *Prevent self-review*: quien pide no aprueba.
+- Ventanas de cambio y un comité para los cambios grandes; los pequeños, con aprobación de un par.
+- El historial de Git del repositorio de entrega **es** el registro de cambios que pide el auditor.
+
+**Sector público.** Los equipos y los contratistas cambian con cada contrato o administración.
+
+- El repositorio de entrega es parte de lo que se entrega: lo que no está en Git, no se recibe.
+- Quien aprueba muchas veces no es técnico: la solicitud de aprobación se escribe en palabras (sección 4).
+- Cambios fuera de los picos de atención (lunes temprano, cierres de trámites, diciembre).
+
+**Startup.** Despliegan muchas veces al día; una aprobación humana para cada cambio los frena.
+
+- Entrega continua hasta desarrollo, despliegue progresivo (canary) en producción con reversión automática por métricas.
+- La aprobación humana se reserva para cambios de base de datos o de infraestructura.
+- Varios clústeres (uno por país) desde un solo repositorio, con ApplicationSets.
+
+**Comercio con picos de demanda.** El Black Friday multiplica el tráfico unas semanas al año.
+
+- La capacidad (réplicas, tamaños) se sube **antes** de la temporada con un pull request revisado, no a mano la noche del pico.
+- Con autoescalado, `ignoreDifferences` en las réplicas (sección 6).
+- Congelamiento de cambios (*change freeze*) en los días pico: el workflow de promoción a producción no corre esos días.
+
+## 11 · Lo que sigue después del curso
 
 Si quieres seguir por este camino, estos son los siguientes pasos naturales (de menor a mayor esfuerzo):
 
@@ -335,7 +623,30 @@ Si quieres seguir por este camino, estos son los siguientes pasos naturales (de 
 7. **Políticas como código** (Kyverno, OPA Gatekeeper): reglas que impiden aplicar algo que viola una norma (por ejemplo, imágenes `latest` o contenedores como root).
 8. **Medir la entrega** con las cuatro métricas DORA: frecuencia de despliegue, tiempo desde el commit hasta producción, porcentaje de cambios que fallan y tiempo para recuperarse.
 
-## 11 · Preguntas para comprobar
+## Glosario
+
+| Término | Significado |
+|---|---|
+| Application (Argo CD) | El objeto que dice qué carpeta de qué repositorio aplicar en qué namespace |
+| ApplicationSet | Genera muchas Applications desde una plantilla y una lista |
+| Base / overlay | En kustomize, lo común y lo propio de cada entorno |
+| Change freeze | Periodo en que no se permiten cambios a producción |
+| Deployment protection rule | Regla de un environment de GitHub que debe cumplirse antes de seguir (revisores, espera, una verificación externa) |
+| Drift / deriva | Diferencia entre lo que dice el código y lo que hay realmente |
+| Entrega continua | Cada cambio queda listo para producción; alguien decide |
+| Despliegue continuo | Cada cambio llega solo a producción |
+| Environment (GitHub) | Un nombre con reglas de protección y secretos propios, al que se asocia un job |
+| GitOps | Git como única fuente de verdad; un agente reconcilia el clúster con Git |
+| Health / salud | Si lo que corre quedó listo (`Healthy`, `Progressing`, `Degraded`) |
+| Promover | Llevar la misma versión al siguiente entorno |
+| Prune | Borrar del clúster lo que se borró de Git |
+| Reconciliar | Comparar lo deseado con lo real y corregir la diferencia |
+| Refresh | Pedir a Argo CD que revise Git ahora |
+| Self-heal | Deshacer automáticamente los cambios hechos a mano |
+| Sync / sincronía | Si el clúster es igual a Git (`Synced`, `OutOfSync`) |
+| Webhook | Aviso de GitHub a Argo CD en el momento del push |
+
+## 12 · Preguntas para comprobar
 
 1. ¿Cuál es la diferencia entre entrega continua y despliegue continuo? ¿Cuál usaste hoy?
 2. ¿Por qué la promoción no reconstruye la imagen?

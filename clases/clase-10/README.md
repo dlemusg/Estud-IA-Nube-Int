@@ -962,7 +962,7 @@ git commit -m "Mapa del curso y ADR-005"
 git push
 ```
 
-**Si quieres seguir.** La guía temática `docs/guia-entrega-continua.md` (sección 10) tiene ocho pasos siguientes, de menor a mayor esfuerzo: llevar tu proyecto a un repositorio de entrega, sacar los secretos de Git, despliegue progresivo con Argo Rollouts, políticas como código y las métricas DORA, entre otros. Cada guía temática de las clases 5 a 9 tiene su propia sección «Para leer más».
+**Si quieres seguir.** La guía temática `docs/guia-entrega-continua.md` (sección 11) tiene ocho pasos siguientes, de menor a mayor esfuerzo: llevar tu proyecto a un repositorio de entrega, sacar los secretos de Git, despliegue progresivo con Argo Rollouts, políticas como código y las métricas DORA, entre otros. Cada guía temática de las clases 5 a 9 tiene su propia sección «Para leer más».
 
 ## Ejercicio 8 · Exit ticket y despedida
 
